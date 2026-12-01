@@ -28,6 +28,8 @@ SENSE_ACQUIRING_MARKERS = (
 RETURNABLE_STEMS = ("поворотн",)
 FINANCIAL_STEMS = ("фінанс", "финанс")
 ASSISTANCE_STEMS = ("допомог",)
+DEPOSIT_STEMS = ("внесенн",)
+REVENUE_STEMS = ("виручк",)
 
 
 class DuplicateSettlementProvider(StrEnum):
@@ -182,6 +184,28 @@ def _purpose_tokens(value: str) -> tuple[str, ...]:
     return tuple(normalized.split())
 
 
+def is_cash_revenue_deposit(payment_purpose: str) -> bool:
+    """Recognize revenue deposits with inflections and one typo per stem."""
+    tokens = _purpose_tokens(payment_purpose)
+    deposit_positions = [
+        index
+        for index, token in enumerate(tokens)
+        if _token_matches_stem(token, DEPOSIT_STEMS)
+        and not (index > 0 and tokens[index - 1] == "без")
+    ]
+    revenue_positions = [
+        index
+        for index, token in enumerate(tokens)
+        if _token_matches_stem(token, REVENUE_STEMS)
+    ]
+
+    return any(
+        0 < revenue_index - deposit_index <= 5
+        for deposit_index in deposit_positions
+        for revenue_index in revenue_positions
+    )
+
+
 def is_returnable_financial_assistance(payment_purpose: str) -> bool:
     """Recognize common inflections and small typos in returnable assistance."""
     tokens = _purpose_tokens(payment_purpose)
@@ -329,6 +353,13 @@ def classify_bank_transaction(
         )
 
     payment_purpose = _normalize_text(transaction.payment_purpose)
+
+    if is_cash_revenue_deposit(transaction.payment_purpose):
+        return ClassifiedTransaction(
+            transaction=transaction,
+            category=TransactionCategory.EXCLUDED,
+            reason="cash revenue deposit",
+        )
 
     if is_returnable_financial_assistance(transaction.payment_purpose):
         return ClassifiedTransaction(

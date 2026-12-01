@@ -15,19 +15,17 @@ def test_checkbox_summary_prints_aggregated_totals(tmp_path: Path) -> None:
     worksheet = workbook.active
     headers: list[object] = [None] * COLUMN_COUNT
     headers[1] = "Дата відкриття"
-    headers[25] = "Виручка безготівка"
-    headers[26] = "Повернення безготівка"
-    headers[27] = "Виручка готівка"
-    headers[28] = "Повернення готівка"
+    headers[18] = "Форми оплати (назви оплат)"
+    headers[19] = "Одержано по оплатам"
+    headers[20] = "Видано по оплатам"
     worksheet.append(headers)
 
     row: list[object] = [None] * COLUMN_COUNT
     # Excel stores timestamps without timezone information.
     row[1] = datetime(2026, 6, 18, 8, 49)  # noqa: DTZ001
-    row[25] = 37331
-    row[26] = 844
-    row[27] = 1000
-    row[28] = 100
+    row[18] = "Картка / Готівка"
+    row[19] = "37331 / 1000"
+    row[20] = "844 / 100"
     worksheet.append(row)
 
     source_path = tmp_path / "checkbox.xlsx"

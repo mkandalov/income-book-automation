@@ -15,16 +15,18 @@ from income_book_automation.parsers.checkbox import (
 COLUMN_COUNT = 29
 COLUMN_INDEXES = {
     "opened_at": 1,
-    "card_revenue": 25,
-    "card_refund": 26,
-    "cash_revenue": 27,
-    "cash_refund": 28,
+    "payment_methods": 18,
+    "received": 19,
+    "refunded": 20,
 }
 
 
 def _make_checkbox_headers() -> list[object]:
     headers: list[object] = [None] * COLUMN_COUNT
     headers[1] = "Дата відкриття"
+    headers[18] = "Форми оплати (назви оплат)"
+    headers[19] = "Одержано по оплатам"
+    headers[20] = "Видано по оплатам"
     headers[25] = "Виручка безготівка"
     headers[26] = "Повернення безготівка"
     headers[27] = "Виручка готівка"
@@ -53,6 +55,9 @@ def _make_checkbox_row(
 ) -> tuple[object, ...]:
     row: list[object] = [None] * COLUMN_COUNT
     row[1] = opened_at
+    row[18] = "Картка / Готівка"
+    row[19] = f"{card_revenue} / {cash_revenue}"
+    row[20] = f"{card_refund} / {cash_refund}"
     row[25] = card_revenue
     row[26] = card_refund
     row[27] = cash_revenue
@@ -176,14 +181,12 @@ def test_parse_checkbox_row_accepts_refund_greater_than_revenue(
 @pytest.mark.parametrize(
     ("column_key", "column_name", "missing_value"),
     [
-        ("card_revenue", "Виручка безготівка", None),
-        ("card_revenue", "Виручка безготівка", "   "),
-        ("card_refund", "Повернення безготівка", None),
-        ("card_refund", "Повернення безготівка", ""),
-        ("cash_revenue", "Виручка готівка", None),
-        ("cash_revenue", "Виручка готівка", "\t"),
-        ("cash_refund", "Повернення готівка", None),
-        ("cash_refund", "Повернення готівка", "\n"),
+        ("received", "Одержано по оплатам", None),
+        ("received", "Одержано по оплатам", "   "),
+        ("refunded", "Видано по оплатам", None),
+        ("refunded", "Видано по оплатам", ""),
+        ("payment_methods", "Форми оплати (назви оплат)", None),
+        ("payment_methods", "Форми оплати (назви оплат)", "\t"),
     ],
 )
 def test_parse_checkbox_row_rejects_each_missing_amount(
@@ -191,32 +194,28 @@ def test_parse_checkbox_row_rejects_each_missing_amount(
     column_name: str,
     missing_value: object,
 ) -> None:
-    values: dict[str, object] = {
-        "card_revenue": 100,
-        "card_refund": 0,
-        "cash_revenue": 50,
-        "cash_refund": 0,
-    }
-    values[column_key] = missing_value
-
-    row = _make_checkbox_row(
-        _excel_datetime(2026, 6, 19, 9, 0),
-        card_revenue=values["card_revenue"],
-        card_refund=values["card_refund"],
-        cash_revenue=values["cash_revenue"],
-        cash_refund=values["cash_refund"],
+    row = list(
+        _make_checkbox_row(
+            _excel_datetime(2026, 6, 19, 9, 0),
+            card_revenue=100,
+            card_refund=0,
+            cash_revenue=50,
+            cash_refund=0,
+        )
     )
+    row[COLUMN_INDEXES[column_key]] = missing_value
 
     with pytest.raises(
         InvalidCheckboxRowError,
-        match=rf"column '{column_name}': required value is missing",
-    ):
+        match="required value is missing",
+    ) as error_info:
         parse_checkbox_row(
-            row,
+            tuple(row),
             COLUMN_INDEXES,
             Path("test-checkbox.xlsx"),
             7,
         )
+    assert f"column '{column_name}'" in str(error_info.value)
 
 
 def test_parse_checkbox_row_rejects_missing_date() -> None:
@@ -317,20 +316,18 @@ def test_parse_checkbox_file_finds_reordered_columns(tmp_path: Path) -> None:
     worksheet = workbook.active
     worksheet.append(
         [
-            "Виручка готівка",
-            "Повернення безготівка",
+            "Видано по оплатам",
             "Дата відкриття",
-            "Повернення готівка",
-            "Виручка безготівка",
+            "Одержано по оплатам",
+            "Форми оплати (назви оплат)",
         ]
     )
     worksheet.append(
         [
-            500,
-            100,
+            "50 / 100",
             _excel_datetime(2026, 6, 18, 8, 49),
-            50,
-            1000,
+            "500 / 1000",
+            "Готівка / Картка",
         ]
     )
 
@@ -363,7 +360,7 @@ def test_parse_checkbox_file_rejects_formula_without_cached_result(
             cash_refund=50,
         )
     )
-    row[COLUMN_INDEXES["card_revenue"]] = "=500+500"
+    row[COLUMN_INDEXES["received"]] = "=500+500"
     worksheet.append(row)
 
     source_path = tmp_path / "formula-without-cache-checkbox.xlsx"
@@ -372,7 +369,7 @@ def test_parse_checkbox_file_rejects_formula_without_cached_result(
 
     with pytest.raises(
         InvalidCheckboxRowError,
-        match=("row 2, column 'Виручка безготівка': formula has no cached result"),
+        match=("row 2, column 'Одержано по оплатам': formula has no cached result"),
     ):
         parse_checkbox_file(source_path)
 
@@ -383,7 +380,7 @@ def test_parse_checkbox_file_rejects_missing_required_header(
     workbook = Workbook()
     worksheet = workbook.active
     headers = _make_checkbox_headers()
-    headers[28] = None
+    headers[20] = None
     worksheet.append(headers)
 
     source_path = tmp_path / "missing-header-checkbox.xlsx"
@@ -394,10 +391,10 @@ def test_parse_checkbox_file_rejects_missing_required_header(
         parse_checkbox_file(source_path)
 
     assert error_info.value.filename == "missing-header-checkbox.xlsx"
-    assert error_info.value.missing_headers == ("Повернення готівка",)
+    assert error_info.value.missing_headers == ("Видано по оплатам",)
     assert str(error_info.value) == (
         "У Z-звіті Checkbox «missing-header-checkbox.xlsx» відсутня "
-        "обов’язкова колонка: «Повернення готівка». "
+        "обов’язкова колонка: «Видано по оплатам». "
         "Книгу доходів не сформовано."
     )
 
@@ -422,5 +419,138 @@ def test_parse_checkbox_file_rejects_negative_amount(tmp_path: Path) -> None:
     workbook.save(source_path)
     workbook.close()
 
-    with pytest.raises(InvalidCheckboxRowError, match="invalid monetary values"):
+    with pytest.raises(InvalidCheckboxRowError, match="невід’ємним"):
+        parse_checkbox_file(source_path)
+
+
+@pytest.mark.parametrize("legacy_basis", ["gross", "net", "unusable"])
+def test_payment_breakdown_is_authoritative_regardless_of_legacy_revenue_columns(
+    tmp_path: Path, legacy_basis: str
+) -> None:
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(_make_checkbox_headers())
+    for day, methods, received, refunded, card, card_refund, cash, cash_refund in [
+        (1, "Готівка / Картка", "9008 / 33549", "360 / 0", 33549, 0, 9008, 360),
+        (2, "Картка / Готівка", "30133 / 9992", "3151 / 444", 30133, 3151, 9992, 444),
+    ]:
+        row = list(
+            _make_checkbox_row(
+                _excel_datetime(2026, 10, day, 8, 0),
+                card_revenue=card,
+                card_refund=card_refund,
+                cash_revenue=cash,
+                cash_refund=cash_refund,
+            )
+        )
+        row[18:21] = [methods, received, refunded]
+        if legacy_basis == "net":
+            row[25] = card - card_refund
+            row[27] = cash - cash_refund
+        elif legacy_basis == "unusable":
+            row[25:29] = ["unused", None, "=1/0", None]
+        sheet.append(row)
+    source_path = tmp_path / "synthetic-checkbox-variants.xlsx"
+    workbook.save(source_path)
+    workbook.close()
+
+    records = parse_checkbox_file(source_path)
+
+    assert [(r.cash_net, r.card_net) for r in records] == [
+        (Decimal(8648), Decimal(33549)),
+        (Decimal(9548), Decimal(26982)),
+    ]
+    assert records[0].cash_revenue == Decimal(9008)
+    assert records[1].card_revenue == Decimal(30133)
+
+
+@pytest.mark.parametrize(
+    ("methods", "received", "refunded", "card_net", "cash_net"),
+    [
+        ("Картка", 100.25, Decimal("10.25"), "90", "0"),
+        ("Готівка", "1\u00a0000,50", "200,25", "0", "800.25"),
+        ("  КАРТКА / готівка ", "100 / 50", "10 / 5", "90", "45"),
+        ("Готівка", 0, 10, "0", "-10"),
+    ],
+)
+def test_parse_checkbox_row_supports_single_methods_and_normalized_values(
+    methods: str,
+    received: object,
+    refunded: object,
+    card_net: str,
+    cash_net: str,
+) -> None:
+    row = list(
+        _make_checkbox_row(
+            _excel_datetime(2026, 6, 1, 8, 0),
+            card_revenue=0,
+            card_refund=0,
+            cash_revenue=0,
+            cash_refund=0,
+        )
+    )
+    row[18:21] = [methods, received, refunded]
+
+    record = parse_checkbox_row(tuple(row), COLUMN_INDEXES, Path("synthetic.xlsx"), 2)
+
+    assert record.card_net == Decimal(card_net)
+    assert record.cash_net == Decimal(cash_net)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("payment_methods", "Картка / Сертифікат", "невідомий"),
+        ("payment_methods", "Картка / ", "порожній"),
+        ("payment_methods", "Картка / КАРТКА", "повторюється"),
+        ("payment_methods", "Картка", "очікується 1 сум"),
+        ("received", "100", "очікується 2 сум"),
+        ("received", "100 / 50 / 1", "отримано 3"),
+        ("refunded", "0", "очікується 2 сум"),
+        ("received", "100 / ", "required value is missing"),
+        ("refunded", " / 0", "required value is missing"),
+        ("received", "100 / NaN", "скінченним"),
+        ("refunded", "Infinity / 0", "скінченним"),
+        ("received", "-1 / 50", "невід’ємним"),
+        ("received", "True / 50", "invalid value"),
+        ("received", "100.001 / 50", "invalid monetary values"),
+    ],
+)
+def test_invalid_payment_breakdown_never_falls_back_to_legacy_columns(
+    field: str, value: object, message: str
+) -> None:
+    row = list(
+        _make_checkbox_row(
+            _excel_datetime(2026, 6, 1, 8, 0),
+            card_revenue=100,
+            card_refund=0,
+            cash_revenue=50,
+            cash_refund=0,
+        )
+    )
+    row[COLUMN_INDEXES[field]] = value
+
+    with pytest.raises(InvalidCheckboxRowError, match=message) as error_info:
+        parse_checkbox_row(tuple(row), COLUMN_INDEXES, Path("synthetic.xlsx"), 7)
+
+    assert "synthetic.xlsx" in str(error_info.value)
+    assert "7" in str(error_info.value)
+
+
+def test_duplicate_required_header_is_rejected(tmp_path: Path) -> None:
+    workbook = Workbook()
+    workbook.active.append(
+        [
+            "Дата відкриття",
+            "Форми оплати (назви оплат)",
+            "Одержано по оплатам",
+            "Видано по оплатам",
+            " ОДЕРЖАНО ПО ОПЛАТАМ ",
+        ]
+    )
+    source_path = tmp_path / "duplicate-header.xlsx"
+    workbook.save(source_path)
+    workbook.close()
+
+    with pytest.raises(InvalidCheckboxRowError, match="повторюється обов’язкова"):
         parse_checkbox_file(source_path)
