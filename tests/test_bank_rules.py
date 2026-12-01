@@ -12,6 +12,7 @@ from income_book_automation.models import (
     TransactionSource,
 )
 from income_book_automation.rules.bank_rules import classify_bank_transaction
+from income_book_automation.rules.income_rules import aggregate_bank_income_by_date
 
 
 def _client_profile() -> ClientProfile:
@@ -151,6 +152,84 @@ def test_excludes_refund_payment_purpose() -> None:
 
     assert result.category is TransactionCategory.EXCLUDED
     assert result.reason == "refund payment"
+
+
+@pytest.mark.parametrize("bank", list(BankName))
+@pytest.mark.parametrize("checkbox_included", [False, True])
+@pytest.mark.parametrize(
+    "payment_purpose",
+    [
+        "Внесення виручки",
+        "TEST-001; Внесення виручки за товари  через ПТКС TEST",
+        "  ВНЕСЕННЯ\u00a0  ВИРУЧКИ за товари  ",
+        "Внесенням виручки за товари",
+        "Внесення готівкової виручки",
+        "Внесеня виручки",
+        "Внесеня вируки",
+        "Внесенння виручки",
+        "Внисення виручки",
+        "Внесненя виручки",
+        "Внесення вирукчи",
+        "Внесення вирручки",
+        "Внесення віручки",
+        "ВНЕСЕННЯ: готівкової — ВИРУЧКИ",
+    ],
+)
+def test_excludes_cash_revenue_deposits_for_every_bank_and_source_mode(
+    bank: BankName,
+    checkbox_included: bool,
+    payment_purpose: str,
+) -> None:
+    transaction = _credit_transaction(bank=bank, payment_purpose=payment_purpose)
+
+    result = classify_bank_transaction(
+        transaction,
+        _client_profile(),
+        checkbox_included=checkbox_included,
+    )
+
+    assert result.category is TransactionCategory.EXCLUDED
+    assert result.reason == "cash revenue deposit"
+
+
+@pytest.mark.parametrize(
+    "payment_purpose",
+    [
+        "Оплата за товари через ПТКС",
+        "Внесення коштів",
+        "Виручка від продажу товарів",
+        "Виручки внесення",
+        "Без внесення виручки",
+        "Внесення оплати за послуги згідно договору. Розподіл виручки",
+        "Внасиння виручки",
+        "Внесення варачки",
+    ],
+)
+def test_does_not_exclude_payments_without_cash_revenue_deposit_phrase(
+    payment_purpose: str,
+) -> None:
+    transaction = _credit_transaction(payment_purpose=payment_purpose)
+
+    result = classify_bank_transaction(transaction, _client_profile())
+
+    assert result.category is TransactionCategory.INCOME
+
+
+def test_cash_revenue_deposit_does_not_increase_daily_bank_income() -> None:
+    deposit = _credit_transaction(
+        payment_purpose="TEST-002; Внесення виручки за товари через ПТКС TEST",
+        credit=Decimal("180000.00"),
+    )
+    regular_payment = _credit_transaction()
+    records = [
+        classify_bank_transaction(transaction, _client_profile())
+        for transaction in (deposit, regular_payment)
+    ]
+
+    result = aggregate_bank_income_by_date(records)
+
+    assert len(result) == 1
+    assert result[0].amount == Decimal("100.00")
 
 
 @pytest.mark.parametrize(

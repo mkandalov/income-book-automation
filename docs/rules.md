@@ -110,10 +110,20 @@ Excel positions. Columns may therefore be reordered.
 | Business value | Required header |
 | --- | --- |
 | Business date | `Дата відкриття` |
-| Card revenue | `Виручка безготівка` |
-| Card refund | `Повернення безготівка` |
-| Cash revenue | `Виручка готівка` |
-| Cash refund | `Повернення готівка` |
+| Payment-method order | `Форми оплати (назви оплат)` |
+| Gross sales by payment method | `Одержано по оплатам` |
+| Refunds by payment method | `Видано по оплатам` |
+
+The slash-separated sales and refunds follow the payment-method order in each
+row. Both `Картка / Готівка` and `Готівка / Картка` are supported, as are rows
+containing only one of these methods. A method absent from the list contributes
+zero; an amount missing for a listed method is an error. Unknown or repeated
+methods and mismatched list lengths are errors. No fallback is made to other
+amount columns when the payment breakdown is invalid.
+
+The separate `Виручка готівка` and `Виручка безготівка` columns are not used:
+observed exports contain either gross sales or sales net of refunds under these
+same headers. Refunds are subtracted exactly once from `Одержано по оплатам`.
 
 The business date is the date component of `Дата відкриття`. A fully blank row
 is skipped. A partially populated row with no opening date is a hard error.
@@ -132,6 +142,7 @@ Monetary policy:
 - an empty required monetary cell is a hard error;
 - invalid, non-finite, or negative source revenue/refund values are hard errors;
 - calculations use `Decimal`, not binary floating point;
+- spaces in amounts and either a dot or comma decimal separator are accepted;
 - formulas are accepted only when the workbook contains a saved calculated
   value; a formula without a cached result is a hard error;
 - multiple shifts or cash registers opened on the same date are summed before
@@ -313,11 +324,18 @@ repeated whitespace is collapsed.
 | `повернення` / `повернення коштів` | EXCLUDED: refund |
 | nearby forms of `поворотн*`, `фінанс*`, and `допомог*` | EXCLUDED: returnable financial assistance |
 | `гривні від продажу` | EXCLUDED: currency-sale proceeds |
+| nearby forms of `внесенн*` and `виручк*` | EXCLUDED: cash-revenue deposit |
 
 The phrase may appear inside a longer payment purpose. Returnable financial
 assistance accepts grammatical inflections and one insertion, deletion,
 substitution, or adjacent transposition in each key stem. `безповоротна`
 assistance is explicitly not matched by this exclusion.
+
+Cash-revenue deposits use the same one-typo-per-stem matching. The deposit stem
+must precede the revenue stem within five word positions. A deposit immediately
+preceded by `без` is not matched. This exclusion applies to all supported banks
+regardless of whether Checkbox is provided. Generic terminal payments and
+`Внесення коштів` alone are not excluded by this rule.
 
 ### 7.9 Eligible credit
 

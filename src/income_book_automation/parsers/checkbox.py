@@ -10,11 +10,12 @@ from income_book_automation.models import DailyCheckboxRevenue
 
 REQUIRED_HEADERS = {
     "opened_at": "Дата відкриття",
-    "card_revenue": "Виручка безготівка",
-    "card_refund": "Повернення безготівка",
-    "cash_revenue": "Виручка готівка",
-    "cash_refund": "Повернення готівка",
+    "payment_methods": "Форми оплати (назви оплат)",
+    "received": "Одержано по оплатам",
+    "refunded": "Видано по оплатам",
 }
+
+PAYMENT_METHODS = {"картка": "card", "готівка": "cash"}
 
 
 class CheckboxParseError(Exception):
@@ -67,11 +68,17 @@ def normalize_header(value: object) -> str:
 def resolve_column_headers(
     header_row: tuple[object, ...], path: Path
 ) -> dict[str, int]:
-    available_headers = {
-        normalize_header(header): index
-        for index, header in enumerate(header_row)
-        if header is not None
-    }
+    available_headers: dict[str, int] = {}
+    required_names = {normalize_header(header) for header in REQUIRED_HEADERS.values()}
+    for index, header in enumerate(header_row):
+        normalized = normalize_header(header)
+        if normalized in required_names and normalized in available_headers:
+            raise InvalidCheckboxRowError(
+                f"Файл «{path.name}», рядок 1: повторюється обов’язкова "
+                f"колонка «{header}»."
+            )
+        if normalized:
+            available_headers[normalized] = index
 
     indexes: dict[str, int] = {}
     missing_headers: list[str] = []
@@ -119,37 +126,27 @@ def parse_checkbox_row(
             f"invalid value {opened_at!r}"
         ) from error
 
-    card_revenue_value = row[column_indexes["card_revenue"]]
-    card_revenue = parse_decimal_value(
-        card_revenue_value,
+    methods = parse_payment_methods(
+        row[column_indexes["payment_methods"]], path, row_number
+    )
+    received = parse_payment_amounts(
+        row[column_indexes["received"]],
+        len(methods),
         path,
         row_number,
-        REQUIRED_HEADERS["card_revenue"],
+        REQUIRED_HEADERS["received"],
     )
-
-    card_refund_value = row[column_indexes["card_refund"]]
-    card_refund = parse_decimal_value(
-        card_refund_value,
+    refunded = parse_payment_amounts(
+        row[column_indexes["refunded"]],
+        len(methods),
         path,
         row_number,
-        REQUIRED_HEADERS["card_refund"],
+        REQUIRED_HEADERS["refunded"],
     )
-
-    cash_revenue_value = row[column_indexes["cash_revenue"]]
-    cash_revenue = parse_decimal_value(
-        cash_revenue_value,
-        path,
-        row_number,
-        REQUIRED_HEADERS["cash_revenue"],
-    )
-
-    cash_refund_value = row[column_indexes["cash_refund"]]
-    cash_refund = parse_decimal_value(
-        cash_refund_value,
-        path,
-        row_number,
-        REQUIRED_HEADERS["cash_refund"],
-    )
+    amounts = dict(zip(methods, zip(received, refunded, strict=True), strict=True))
+    zero_pair = (Decimal("0.00"), Decimal("0.00"))
+    card_revenue, card_refund = amounts.get("card", zero_pair)
+    cash_revenue, cash_refund = amounts.get("cash", zero_pair)
 
     try:
         return DailyCheckboxRevenue(
@@ -165,6 +162,55 @@ def parse_checkbox_row(
         ) from error
 
 
+def parse_payment_methods(value: object, path: Path, row_number: int) -> list[str]:
+    column_name = REQUIRED_HEADERS["payment_methods"]
+    if is_blank_value(value):
+        raise InvalidCheckboxRowError(
+            f"File '{path.name}', row {row_number}, "
+            f"column '{column_name}': required value is missing"
+        )
+
+    methods: list[str] = []
+    for name in str(value).split("/"):
+        normalized = normalize_header(name)
+        if normalized not in PAYMENT_METHODS:
+            raise InvalidCheckboxRowError(
+                f"Файл «{path.name}», рядок {row_number}, колонка «{column_name}»: "
+                f"невідомий або порожній спосіб оплати «{name.strip()}». "
+                "Підтримуються «Картка» та «Готівка»."
+            )
+        method = PAYMENT_METHODS[normalized]
+        if method in methods:
+            raise InvalidCheckboxRowError(
+                f"Файл «{path.name}», рядок {row_number}, колонка «{column_name}»: "
+                f"спосіб оплати «{name.strip()}» повторюється."
+            )
+        methods.append(method)
+    return methods
+
+
+def parse_payment_amounts(
+    value: object,
+    expected_count: int,
+    path: Path,
+    row_number: int,
+    column_name: str,
+) -> list[Decimal]:
+    if is_blank_value(value):
+        raise InvalidCheckboxRowError(
+            f"File '{path.name}', row {row_number}, "
+            f"column '{column_name}': required value is missing"
+        )
+    parts = str(value).split("/")
+    if len(parts) != expected_count:
+        raise InvalidCheckboxRowError(
+            f"Файл «{path.name}», рядок {row_number}, колонка «{column_name}»: "
+            f"очікується {expected_count} сум за порядком способів оплати, "
+            f"отримано {len(parts)}."
+        )
+    return [parse_decimal_value(part, path, row_number, column_name) for part in parts]
+
+
 def parse_decimal_value(
     value: object, path: Path, row_number: int, column_name: str
 ) -> Decimal:
@@ -175,13 +221,20 @@ def parse_decimal_value(
         )
 
     try:
-        return Decimal(str(value).strip())
+        amount = Decimal("".join(str(value).split()).replace(",", "."))
     except InvalidOperation as error:
         raise InvalidCheckboxRowError(
             f"File '{path.name}', row {row_number}, "
             f"column '{column_name}': "
             f"invalid value {value!r}"
         ) from error
+
+    if not amount.is_finite() or amount < 0:
+        raise InvalidCheckboxRowError(
+            f"Файл «{path.name}», рядок {row_number}, колонка «{column_name}»: "
+            "сума має бути невід’ємним скінченним числом."
+        )
+    return amount
 
 
 def validate_formula_results(

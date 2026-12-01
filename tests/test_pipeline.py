@@ -17,6 +17,7 @@ from income_book_automation.models import (
     TransactionSource,
 )
 from income_book_automation.parsers.checkbox import (
+    InvalidCheckboxRowError,
     MissingCheckboxColumnError,
 )
 from income_book_automation.parsers.errors import BankStatementFormatError
@@ -258,20 +259,18 @@ def _write_checkbox_report(
     sheet.append(
         [
             "Дата відкриття",
-            "Виручка безготівка",
-            "Повернення безготівка",
-            "Виручка готівка",
-            "Повернення готівка",
+            "Форми оплати (назви оплат)",
+            "Одержано по оплатам",
+            "Видано по оплатам",
         ]
     )
     sheet.append(
         [
             # Excel stores timestamps without timezone information.
             datetime(2026, 6, 1, 12, 0),  # noqa: DTZ001
-            card_revenue,
-            card_refund,
-            cash_revenue,
-            cash_refund,
+            "Картка / Готівка",
+            f"{card_revenue} / {cash_revenue}",
+            f"{card_refund} / {cash_refund}",
         ]
     )
     workbook.save(path)
@@ -556,12 +555,43 @@ def test_pipeline_identifies_wrong_checkbox_z_report(tmp_path: Path) -> None:
     assert error_info.value.filename == "wrong-checkbox-report.xlsx"
     assert error_info.value.missing_headers == (
         "Дата відкриття",
-        "Виручка безготівка",
-        "Повернення безготівка",
-        "Виручка готівка",
-        "Повернення готівка",
+        "Форми оплати (назви оплат)",
+        "Одержано по оплатам",
+        "Видано по оплатам",
     )
     assert "Книгу доходів не сформовано" in str(error_info.value)
+
+
+@pytest.mark.parametrize(
+    ("cell", "value", "detail"),
+    [
+        ("B2", "Картка / Сертифікат", "невідомий"),
+        ("C2", "100", "очікується 2 сум"),
+    ],
+)
+def test_pipeline_reports_invalid_payment_breakdown_without_exporting(
+    tmp_path: Path, cell: str, value: str, detail: str
+) -> None:
+    checkbox_path = tmp_path / "invalid-breakdown.xlsx"
+    output_path = tmp_path / "output.xlsx"
+    _write_checkbox_report(checkbox_path)
+    workbook = load_workbook(checkbox_path)
+    workbook.active[cell] = value
+    workbook.save(checkbox_path)
+    workbook.close()
+
+    with pytest.raises(InvalidCheckboxRowError, match=detail) as error_info:
+        run_income_book_pipeline(
+            client=_client_profile(),
+            checkbox_path=checkbox_path,
+            template_path=tmp_path / "template.xlsx",
+            output_path=output_path,
+            sheet_name="2026",
+        )
+
+    assert "invalid-breakdown.xlsx" in str(error_info.value)
+    assert "рядок 2" in str(error_info.value)
+    assert not output_path.exists()
 
 
 def test_run_income_book_pipeline_requires_statement_account_for_mono(

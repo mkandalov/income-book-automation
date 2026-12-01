@@ -254,7 +254,11 @@ statement order.
 
 ## Business-rule summary
 
-- Checkbox card and cash income equal revenue minus the corresponding refund.
+- Checkbox card and cash income equal gross sales from `Одержано по оплатам`
+  minus refunds from `Видано по оплатам`. Values are matched to payment methods
+  using each row's `Форми оплати (назви оплат)`, regardless of their order.
+  Separate `Виручка...` columns are ignored because their refund treatment
+  differs between exports.
 - A negative daily Checkbox net value is retained and reported as a warning.
 - Debit bank transactions are excluded before credit-classification rules run.
 - A credit missing a document number, counterparty, counterparty account,
@@ -272,6 +276,10 @@ statement order.
   excluded by normalized payment-purpose rules. Returnable assistance matching
   supports grammatical inflections and small typographical errors without
   confusing it with `безповоротна` assistance.
+- Cash-revenue deposits identified by nearby forms of `внесення виручки` are
+  excluded for every bank, with or without Checkbox. Matching accepts
+  inflections and one typo per key stem; an unspecified cash deposit alone
+  does not trigger this rule.
 - Only transactions classified as income contribute to daily bank totals.
 - A date is omitted only when card net, cash net, and eligible bank income are
   all individually zero. Offsetting positive and negative components are kept.
