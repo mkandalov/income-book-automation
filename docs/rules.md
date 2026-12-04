@@ -115,11 +115,12 @@ Excel positions. Columns may therefore be reordered.
 | Refunds by payment method | `Видано по оплатам` |
 
 The slash-separated sales and refunds follow the payment-method order in each
-row. Both `Картка / Готівка` and `Готівка / Картка` are supported, as are rows
-containing only one of these methods. A method absent from the list contributes
-zero; an amount missing for a listed method is an error. Unknown or repeated
-methods and mismatched list lengths are errors. No fallback is made to other
-amount columns when the payment breakdown is invalid.
+row. `Картка`, `Переказ через QR-код`, and `Choice` contribute to the cashless
+sales and refund totals. `Готівка` contributes to the cash totals. A row can list
+any of the supported methods in any order. An absent method contributes zero;
+an amount missing for a listed method is an error. Unknown or repeated methods
+and mismatched list lengths are errors. No fallback is made to other amount
+columns when the payment breakdown is invalid.
 
 The separate `Виручка готівка` and `Виручка безготівка` columns are not used:
 observed exports contain either gross sales or sales net of refunds under these

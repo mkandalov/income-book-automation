@@ -433,6 +433,16 @@ def test_payment_breakdown_is_authoritative_regardless_of_legacy_revenue_columns
     for day, methods, received, refunded, card, card_refund, cash, cash_refund in [
         (1, "Готівка / Картка", "9008 / 33549", "360 / 0", 33549, 0, 9008, 360),
         (2, "Картка / Готівка", "30133 / 9992", "3151 / 444", 30133, 3151, 9992, 444),
+        (
+            3,
+            "Choice / Готівка / Переказ через QR-код / Картка",
+            "300.10 / 500 / 800.15 / 1200.20",
+            "25 / 40 / 60 / 75",
+            Decimal("2300.45"),
+            160,
+            500,
+            40,
+        ),
     ]:
         row = list(
             _make_checkbox_row(
@@ -459,9 +469,12 @@ def test_payment_breakdown_is_authoritative_regardless_of_legacy_revenue_columns
     assert [(r.cash_net, r.card_net) for r in records] == [
         (Decimal(8648), Decimal(33549)),
         (Decimal(9548), Decimal(26982)),
+        (Decimal(460), Decimal("2140.45")),
     ]
     assert records[0].cash_revenue == Decimal(9008)
     assert records[1].card_revenue == Decimal(30133)
+    assert records[2].card_revenue == Decimal("2300.45")
+    assert records[2].card_refund == Decimal(160)
 
 
 @pytest.mark.parametrize(
@@ -471,6 +484,8 @@ def test_payment_breakdown_is_authoritative_regardless_of_legacy_revenue_columns
         ("Готівка", "1\u00a0000,50", "200,25", "0", "800.25"),
         ("  КАРТКА / готівка ", "100 / 50", "10 / 5", "90", "45"),
         ("Готівка", 0, 10, "0", "-10"),
+        ("Переказ через QR-код", "100.25", "10.25", "90", "0"),
+        ("  CHOICE ", "1 000,50", "200,25", "800.25", "0"),
     ],
 )
 def test_parse_checkbox_row_supports_single_methods_and_normalized_values(
@@ -503,6 +518,7 @@ def test_parse_checkbox_row_supports_single_methods_and_normalized_values(
         ("payment_methods", "Картка / Сертифікат", "невідомий"),
         ("payment_methods", "Картка / ", "порожній"),
         ("payment_methods", "Картка / КАРТКА", "повторюється"),
+        ("payment_methods", "Choice / CHOICE", "повторюється"),
         ("payment_methods", "Картка", "очікується 1 сум"),
         ("received", "100", "очікується 2 сум"),
         ("received", "100 / 50 / 1", "отримано 3"),
@@ -535,6 +551,15 @@ def test_invalid_payment_breakdown_never_falls_back_to_legacy_columns(
 
     assert "synthetic.xlsx" in str(error_info.value)
     assert "7" in str(error_info.value)
+
+
+def test_excess_precision_cannot_be_hidden_by_cashless_total() -> None:
+    row: list[object] = [None] * COLUMN_COUNT
+    row[1] = _excel_datetime(2026, 6, 1, 8, 0)
+    row[18:21] = ["Картка / Choice", "100.001 / 10.009", "0 / 0"]
+
+    with pytest.raises(InvalidCheckboxRowError, match="invalid monetary values"):
+        parse_checkbox_row(tuple(row), COLUMN_INDEXES, Path("synthetic.xlsx"), 2)
 
 
 def test_duplicate_required_header_is_rejected(tmp_path: Path) -> None:
