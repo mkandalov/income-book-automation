@@ -2,9 +2,10 @@
 
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from typing import Annotated
 
 from openpyxl import load_workbook
-from pydantic import ValidationError
+from pydantic import Field, TypeAdapter, ValidationError
 
 from income_book_automation.models import DailyCheckboxRevenue
 
@@ -15,7 +16,14 @@ REQUIRED_HEADERS = {
     "refunded": "Видано по оплатам",
 }
 
-PAYMENT_METHODS = {"картка": "card", "готівка": "cash"}
+PAYMENT_METHODS = {
+    "картка": "card",
+    "готівка": "cash",
+    "переказ через qr-код": "qr_transfer",
+    "choice": "choice",
+}
+CASHLESS_METHODS = ("card", "qr_transfer", "choice")
+PAYMENT_AMOUNT = TypeAdapter(Annotated[Decimal, Field(decimal_places=2)])
 
 
 class CheckboxParseError(Exception):
@@ -144,8 +152,13 @@ def parse_checkbox_row(
         REQUIRED_HEADERS["refunded"],
     )
     amounts = dict(zip(methods, zip(received, refunded, strict=True), strict=True))
-    zero_pair = (Decimal("0.00"), Decimal("0.00"))
-    card_revenue, card_refund = amounts.get("card", zero_pair)
+    zero = Decimal("0.00")
+    zero_pair = (zero, zero)
+    cashless_amounts = [
+        amounts[method] for method in CASHLESS_METHODS if method in amounts
+    ]
+    card_revenue = sum((sales for sales, _ in cashless_amounts), zero)
+    card_refund = sum((refund for _, refund in cashless_amounts), zero)
     cash_revenue, cash_refund = amounts.get("cash", zero_pair)
 
     try:
@@ -177,7 +190,7 @@ def parse_payment_methods(value: object, path: Path, row_number: int) -> list[st
             raise InvalidCheckboxRowError(
                 f"Файл «{path.name}», рядок {row_number}, колонка «{column_name}»: "
                 f"невідомий або порожній спосіб оплати «{name.strip()}». "
-                "Підтримуються «Картка» та «Готівка»."
+                "Підтримуються «Картка», «Готівка», «Переказ через QR-код» та «Choice»."
             )
         method = PAYMENT_METHODS[normalized]
         if method in methods:
@@ -234,7 +247,13 @@ def parse_decimal_value(
             f"Файл «{path.name}», рядок {row_number}, колонка «{column_name}»: "
             "сума має бути невід’ємним скінченним числом."
         )
-    return amount
+    try:
+        return PAYMENT_AMOUNT.validate_python(amount)
+    except ValidationError as error:
+        raise InvalidCheckboxRowError(
+            f"File '{path.name}', row {row_number}, column '{column_name}': "
+            "invalid monetary values"
+        ) from error
 
 
 def validate_formula_results(
