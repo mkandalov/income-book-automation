@@ -21,8 +21,9 @@ PAYMENT_METHODS = {
     "готівка": "cash",
     "переказ через qr-код": "qr_transfer",
     "choice": "choice",
+    "bolt": "bolt",
 }
-CASHLESS_METHODS = ("card", "qr_transfer", "choice")
+CASHLESS_METHODS = ("card", "qr_transfer", "choice", "bolt")
 PAYMENT_AMOUNT = TypeAdapter(Annotated[Decimal, Field(decimal_places=2)])
 
 
@@ -190,7 +191,8 @@ def parse_payment_methods(value: object, path: Path, row_number: int) -> list[st
             raise InvalidCheckboxRowError(
                 f"Файл «{path.name}», рядок {row_number}, колонка «{column_name}»: "
                 f"невідомий або порожній спосіб оплати «{name.strip()}». "
-                "Підтримуються «Картка», «Готівка», «Переказ через QR-код» та «Choice»."
+                "Підтримуються «Картка», «Готівка», «Переказ через QR-код», "
+                "«Choice» та «Bolt»."
             )
         method = PAYMENT_METHODS[normalized]
         if method in methods:

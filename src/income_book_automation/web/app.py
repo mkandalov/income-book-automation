@@ -27,6 +27,7 @@ from income_book_automation.pipeline import (
     IncomeBookPipelineError,
     UnresolvedTransactionsError,
 )
+from income_book_automation.web.client_admin import build_admin_router
 from income_book_automation.web.processing import (
     IncomeSourceMode,
     UploadInputError,
@@ -50,6 +51,7 @@ app = FastAPI(
     title="Income Book Automation",
     version="0.1.0",
 )
+app.include_router(build_admin_router(templates, lambda: CLIENT_CONFIG_DIRECTORY))
 
 
 @app.get("/health")
