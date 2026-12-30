@@ -1,0 +1,285 @@
+{% extends "base.html" %}
+
+{% block extra_head %}
+    <style>
+            .page-shell:has(.admin-workspace) { padding-top: clamp(24px, 5vw, 44px); }
+            .admin-workspace { margin-inline: auto; }
+            .admin-heading {
+                display: flex;
+                justify-content: space-between;
+                align-items: flex-start;
+                flex-wrap: wrap;
+                gap: 1rem;
+                margin-bottom: 1.5rem;
+            }
+            .admin-heading h1 {
+                font-size: clamp(1.75rem, 3.5vw, 2.5rem);
+                line-height: 1.15;
+                letter-spacing: -.04em;
+                margin: .55rem 0 0;
+            }
+            .admin-back { font-size: .88rem; font-weight: 650; text-decoration: none; }
+            .admin-back:hover { text-decoration: underline; }
+            .admin-grid {
+                display: grid;
+                grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+                gap: 1.25rem;
+                align-items: start;
+            }
+            .admin-card { margin: 0; min-width: 0; }
+            .admin-card h2 { margin: 0 0 1rem; font-size: 1.2rem; }
+            .admin-card .workflow-form { gap: .85rem; }
+            .admin-card .submit-button { width: 100%; margin-top: .5rem; }
+            .admin-login { max-width: 27rem; margin-inline: auto; }
+            .admin-login .admin-heading { margin-bottom: 1.1rem; }
+            .admin-login input[type="password"] {
+                width: 100%;
+                min-height: 54px;
+                padding: 0 14px;
+                border: 1px solid var(--line);
+                border-radius: 13px;
+                background: var(--white);
+            }
+            .admin-feedback,
+            .admin-confirm { padding: .8rem 1rem; border-radius: 12px; }
+            .admin-feedback { margin: 0 0 1rem; background: var(--teal-50); }
+            .admin-feedback[role="alert"],
+            .admin-confirm { background: #fff1ef; color: #872e25; }
+            .admin-confirm { margin-bottom: 1rem; scroll-margin-top: 1rem; }
+            .admin-confirm p { margin: 0 0 .75rem; }
+            .admin-confirm-actions {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: .75rem;
+            }
+            .admin-confirm-button {
+                min-height: 42px;
+                border: 0;
+                border-radius: 9px;
+                padding: .55rem .85rem;
+                background: #a9352c;
+                color: white;
+                font-weight: 650;
+            }
+            .admin-list-footer { display: flex; justify-content: center; }
+            .admin-empty {
+                margin: .8rem 0 0;
+                padding: 1rem;
+                border-radius: 12px;
+                background: var(--teal-50);
+                color: var(--ink-500);
+            }
+            .admin-client-list {
+                max-height: 21rem;
+                overflow-y: auto;
+                overscroll-behavior: contain;
+                margin: 0.75rem 0;
+                padding: 0;
+                list-style: none;
+                border: 1px solid var(--line);
+                border-radius: 13px;
+                background: var(--white);
+            }
+
+            .admin-client-row {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                gap: 0.75rem;
+                min-height: 48px;
+                padding: 5px 12px;
+                overflow-wrap: anywhere;
+            }
+
+            .admin-client-row:not(:last-child) {
+                border-bottom: 1px solid var(--line);
+            }
+
+            .admin-client-remove {
+                display: grid;
+                flex: 0 0 42px;
+                min-height: 42px;
+                place-items: center;
+                border-radius: 9px;
+                color: #a9352c;
+                background: transparent;
+                font-size: 1.4rem;
+                text-decoration: none;
+            }
+
+            .admin-client-remove:hover {
+                background: #fff0ef;
+            }
+
+            @media (max-width: 720px) {
+                .admin-grid { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+            }
+    </style>
+{% endblock %}
+
+{% block content %}
+    <div class="admin-workspace{% if not authenticated %} admin-login{% endif %}">
+        <header class="admin-heading">
+            <div>
+                <a class="admin-back" href="/">← До книги доходів</a>
+                <h1>{% if authenticated %}Керування клієнтами{% else %}Вхід для адміністратора{% endif %}</h1>
+            </div>
+            {% if authenticated %}
+                <form action="/admin/logout" method="post">
+                    <input type="hidden" name="csrf" value="{{ csrf }}">
+                    <button type="submit" class="secondary-button">Вийти</button>
+                </form>
+            {% endif %}
+        </header>
+        {% if error %}<p class="admin-feedback" role="alert">{{ error }}</p>{% endif %}
+        {% if created %}<p class="admin-feedback" role="status">ФОП «{{ created }}» додано до списку.</p>{% endif %}
+        {% if removed %}<p class="admin-feedback" role="status">Профіль «{{ removed }}» переміщено до архіву.</p>{% endif %}
+        {% if authenticated %}
+        <div class="admin-grid">
+        <section class="form-section admin-card" aria-labelledby="clients-title">
+            <h2 id="clients-title">Список ФОПів</h2>
+            {% if confirm_client %}
+                <form id="remove-client" class="admin-confirm" action="/admin/clients/delete" method="post">
+                    <p>Видалити <strong>«{{ confirm_client.legal_name }}»</strong> з активного списку?</p>
+                    <input type="hidden" name="csrf" value="{{ csrf }}">
+                    <input type="hidden" name="client_id" value="{{ confirm_client.client_id }}">
+                    <div class="admin-confirm-actions">
+                        <button type="submit" class="admin-confirm-button">Підтвердити видалення</button>
+                        <a href="/admin/clients">Скасувати</a>
+                    </div>
+                </form>
+            {% endif %}
+            <form id="admin-client-search" action="/admin/clients" method="get" class="field">
+                <label class="field__label" for="client-query">Пошук за ПІБ</label>
+                <div class="client-combobox__control">
+                    <span class="client-combobox__search-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" focusable="false">
+                            <circle cx="10.5" cy="10.5" r="6"></circle>
+                            <path d="m15 15 4 4"></path>
+                        </svg>
+                    </span>
+                    <input type="search" id="client-query" name="q" class="client-combobox__input"
+                           value="{{ query|default('') }}" maxlength="160" autocomplete="off"
+                           placeholder="Ім’я або прізвище"
+                           {% if clients %}aria-controls="admin-client-list"{% endif %}>
+                </div>
+                <noscript><button type="submit" class="secondary-button">Знайти</button></noscript>
+                {% if query %}<a href="/admin/clients">Очистити пошук</a>{% endif %}
+            </form>
+            {% if clients is defined %}
+                {% if clients %}
+                    <ul id="admin-client-list" class="admin-client-list" tabindex="0"
+                        aria-labelledby="clients-title">
+                        {% for client in clients %}
+                            <li class="admin-client-row">
+                                <span class="admin-client-name">{{ client.legal_name }}</span>
+                                <a class="admin-client-remove"
+                                   href="/admin/clients?{{ {'remove': client.client_id}|urlencode }}#remove-client"
+                                   aria-label="Видалити {{ client.legal_name }}"
+                                   title="Видалити"><span aria-hidden="true">−</span></a>
+                            </li>
+                        {% endfor %}
+                    </ul>
+                    <p id="admin-client-no-results" class="admin-empty" role="status" hidden>За цим запитом нічого не знайдено.</p>
+                    <div class="admin-list-footer">
+                        <button id="admin-client-more" type="button" class="secondary-button"
+                                aria-controls="admin-client-list" aria-expanded="false" hidden>Показати всіх</button>
+                    </div>
+                {% elif query %}
+                    <p class="admin-empty">За цим запитом нічого не знайдено.</p>
+                {% else %}
+                    <p class="admin-empty">У списку поки немає ФОПів.</p>
+                {% endif %}
+            {% endif %}
+        </section>
+        <section class="form-section admin-card" aria-labelledby="add-client-title">
+            <h2 id="add-client-title">Додати ФОП</h2>
+            <form action="/admin/clients" method="post" class="workflow-form">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <div class="field">
+                    <label class="field__label" for="full-name">ПІБ</label>
+                    <input type="text" id="full-name" name="full_name" value="{{ full_name|default('') }}"
+                           autocomplete="off" maxlength="160" required>
+                </div>
+                <div class="field">
+                    <label class="field__label" for="tax-id">РНОКПП</label>
+                    <input type="text" id="tax-id" name="tax_id" value="{{ tax_id|default('') }}"
+                           inputmode="numeric" pattern="[0-9]{10}" maxlength="10" autocomplete="off" required>
+                </div>
+                <button type="submit" class="submit-button">Додати ФОП</button>
+            </form>
+        </section>
+        </div>
+        {% else %}
+        <section class="form-section admin-card">
+            <form action="/admin/login" method="post" class="workflow-form">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <div class="field">
+                    <label class="field__label" for="username">Логін</label>
+                    <input type="text" id="username" name="username" autocomplete="username" maxlength="48" required>
+                </div>
+                <div class="field">
+                    <label class="field__label" for="password">Пароль</label>
+                    <input id="password" name="password" type="password"
+                           autocomplete="current-password" maxlength="256" required>
+                </div>
+                <button type="submit" class="submit-button">Увійти</button>
+            </form>
+        </section>
+        {% endif %}
+    </div>
+{% endblock %}
+
+{% block scripts %}
+    {% if authenticated and clients %}
+        <script>
+            (() => {
+                const form = document.querySelector("#admin-client-search");
+                const input = document.querySelector("#client-query");
+                const list = document.querySelector("#admin-client-list");
+                const more = document.querySelector("#admin-client-more");
+                const noResults = document.querySelector("#admin-client-no-results");
+                const previewCount = 5;
+                let expanded = false;
+
+                function normalize(value) {
+                    return value.normalize("NFC").toLocaleLowerCase("uk-UA")
+                        .replace(/[’ʼ'`]/g, "").trim();
+                }
+
+                const clients = Array.from(list.children, (row) => ({
+                    row,
+                    name: normalize(row.querySelector(".admin-client-name").textContent),
+                }));
+
+                function updateList() {
+                    const words = normalize(input.value).split(/\s+/).filter(Boolean);
+                    let matchCount = 0;
+                    for (const {row, name} of clients) {
+                        const matches = words.every((word) => name.includes(word));
+                        if (matches) matchCount += 1;
+                        row.hidden = !matches || (!expanded && !words.length && matchCount > previewCount);
+                    }
+                    list.hidden = matchCount === 0;
+                    noResults.hidden = matchCount !== 0;
+                    more.hidden = words.length > 0 || matchCount <= previewCount;
+                    more.setAttribute("aria-expanded", String(expanded));
+                    more.textContent = expanded ? "Згорнути список" : `Показати всіх (${matchCount})`;
+                    list.scrollTop = 0;
+                }
+
+                input.addEventListener("input", updateList);
+                form.addEventListener("submit", (event) => {
+                    event.preventDefault();
+                    updateList();
+                });
+                more.addEventListener("click", () => {
+                    expanded = !expanded;
+                    updateList();
+                });
+                updateList();
+            })();
+        </script>
+    {% endif %}
+{% endblock %}

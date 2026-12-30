@@ -224,6 +224,37 @@ uv run generate-client-profiles \
 The generator validates every row and duplicate tax IDs before writing any
 files. It refuses to write into a directory that already contains YAML profiles.
 
+## Client administration
+
+The optional `/admin/clients` area has two separate administrator accounts.
+It checks access on every write. The add form validates the name and the
+10-digit tax ID, including its check digit. It rejects active and archived
+duplicate tax IDs and blocks a matching full name with a different tax ID
+until the details are checked. Case, extra spaces, and typographic apostrophe
+and hyphen variants do not distinguish names. The check digit detects input
+errors; it does not verify ownership or registration.
+
+To try it locally with an empty, isolated catalog:
+
+```bash
+admin_test_dir="$(mktemp -d)"
+mkdir -p "$admin_test_dir/clients"
+INCOME_BOOK_ADMIN_LOCAL_HTTP=1 uv run python -m income_book_automation.web.admin_accounts \
+  "$admin_test_dir/admin.json" mikhail mama
+INCOME_BOOK_ADMIN_FILE="$admin_test_dir/admin.json" \
+INCOME_BOOK_CLIENTS_DIR="$admin_test_dir/clients" \
+INCOME_BOOK_ADMIN_LOCAL_HTTP=1 \
+  uv run uvicorn income_book_automation.web.app:app --host 127.0.0.1 --port 8000
+```
+
+Open `http://127.0.0.1:8000/admin/clients`. Enter the passwords at the
+terminal prompts. Keep the generated account file outside Git.
+
+Keep the admin area disabled in production until there is an HTTPS entry point,
+the account file is mounted read-only and readable by the application user, and
+the application has write access to the private client directory. Do not set
+`INCOME_BOOK_ADMIN_LOCAL_HTTP` in production.
+
 ## CLI usage
 
 Display the available commands:

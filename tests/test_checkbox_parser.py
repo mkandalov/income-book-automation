@@ -435,11 +435,11 @@ def test_payment_breakdown_is_authoritative_regardless_of_legacy_revenue_columns
         (2, "Картка / Готівка", "30133 / 9992", "3151 / 444", 30133, 3151, 9992, 444),
         (
             3,
-            "Choice / Готівка / Переказ через QR-код / Картка",
-            "300.10 / 500 / 800.15 / 1200.20",
-            "25 / 40 / 60 / 75",
-            Decimal("2300.45"),
-            160,
+            "Choice / Готівка / Bolt / Переказ через QR-код / Картка",
+            "300.10 / 500 / 70.40 / 800.15 / 1200.20",
+            "25 / 40 / 12.35 / 60 / 75",
+            Decimal("2370.85"),
+            Decimal("172.35"),
             500,
             40,
         ),
@@ -469,12 +469,12 @@ def test_payment_breakdown_is_authoritative_regardless_of_legacy_revenue_columns
     assert [(r.cash_net, r.card_net) for r in records] == [
         (Decimal(8648), Decimal(33549)),
         (Decimal(9548), Decimal(26982)),
-        (Decimal(460), Decimal("2140.45")),
+        (Decimal(460), Decimal("2198.50")),
     ]
     assert records[0].cash_revenue == Decimal(9008)
     assert records[1].card_revenue == Decimal(30133)
-    assert records[2].card_revenue == Decimal("2300.45")
-    assert records[2].card_refund == Decimal(160)
+    assert records[2].card_revenue == Decimal("2370.85")
+    assert records[2].card_refund == Decimal("172.35")
 
 
 @pytest.mark.parametrize(
@@ -485,6 +485,7 @@ def test_payment_breakdown_is_authoritative_regardless_of_legacy_revenue_columns
         ("  КАРТКА / готівка ", "100 / 50", "10 / 5", "90", "45"),
         ("Готівка", 0, 10, "0", "-10"),
         ("Переказ через QR-код", "100.25", "10.25", "90", "0"),
+        ("  BOLT ", "100.25", "10.25", "90", "0"),
         ("  CHOICE ", "1 000,50", "200,25", "800.25", "0"),
     ],
 )
@@ -519,6 +520,7 @@ def test_parse_checkbox_row_supports_single_methods_and_normalized_values(
         ("payment_methods", "Картка / ", "порожній"),
         ("payment_methods", "Картка / КАРТКА", "повторюється"),
         ("payment_methods", "Choice / CHOICE", "повторюється"),
+        ("payment_methods", "Bolt / BOLT", "повторюється"),
         ("payment_methods", "Картка", "очікується 1 сум"),
         ("received", "100", "очікується 2 сум"),
         ("received", "100 / 50 / 1", "отримано 3"),
